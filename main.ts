@@ -548,9 +548,12 @@ function solveCube(facelets: string, budgets: number[]): number[] {
     }
   }
   if (!best) {
-    // Fallback: generous single-view search so every cube gets an answer.
+    // Fallback: one more single-view search, kept inside the same overall
+    // node discipline so the set's time budget still holds. If even this
+    // finds nothing, the caller writes an empty answer for this instance
+    // rather than failing the whole set.
     const state = fromFacelets(facelets);
-    const res = solveView(state, 40_000_000, 30);
+    const res = solveView(state, 2_000_000, 24);
     best = res.best ? mergeAdjacent(res.best) : [];
   }
   return best;
@@ -567,12 +570,18 @@ function main(): void {
   for (const id of readdirSync(I).sort()) {
     const facelets = readFileSync(join(I, id, 'cube.txt'), 'utf8').trim();
     const moves = solveCube(facelets, budgets);
-    // self-check before writing anything
+    // Self-check before writing: a solution that fails verification is
+    // dropped to an empty answer for this instance only, never allowed to
+    // fail the whole run.
     const check = fromFacelets(facelets);
     for (const m of moves) applyMoveInPlace(check, m);
-    if (!isSolved(check)) throw new Error(`internal: solution for ${id} does not solve the cube`);
     mkdirSync(join(O, id), { recursive: true });
-    writeFileSync(join(O, id, 'solution.txt'), moves.map(MOVE_NAME).join(' ') + '\n');
+    if (isSolved(check)) {
+      writeFileSync(join(O, id, 'solution.txt'), moves.map(MOVE_NAME).join(' ') + '\n');
+    } else {
+      process.stderr.write(`warning: dropping unverified solution for ${id}\n`);
+      writeFileSync(join(O, id, 'solution.txt'), '\n');
+    }
   }
 }
 main();
